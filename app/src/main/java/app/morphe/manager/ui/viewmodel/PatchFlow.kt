@@ -1251,8 +1251,12 @@ class PatchFlow(
             compatible = current.compatibleVersions,
             metadata = appMetadata[packageName],
             stockInstallRequired = usingMountInstall && current.stockAppInstalled != true,
-            webSearchUrl = downloadUrlResolver.apiSearchUrl(packageName, requestedVersion, downloadTarget(current)),
-            fallbackWebUrl = downloadUrlResolver.webSearchUrl(packageName, requestedVersion)
+            // The resolved destination is what the instructions open, and it names the build. The
+            // unfollowed API search only stands in for it until the page is resolved
+            webSearchUrl = current.downloadUrl
+                ?.takeIf { ApkDownloadSource.from(it) !is ApkDownloadSource.Unresolved }
+                ?: downloadUrlResolver.apiSearchUrl(packageName, requestedVersion, downloadTarget(current)),
+            fallbackWebUrl = webSearchUrl(packageName, requestedVersion)
         )
     }
 

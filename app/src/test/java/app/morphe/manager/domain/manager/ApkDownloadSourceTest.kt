@@ -101,4 +101,12 @@ class ApkDownloadSourceTest {
             ApkDownloadSource.from("https://notapkcube.com/youtube/com.google.android.youtube/download")
         )
     }
+
+    @Test
+    fun `a search page is a web search`() {
+        assertEquals(
+            ApkDownloadSource.WebSearch,
+            ApkDownloadSource.from("https://www.google.com/search?q=%22com.spotify.music%22+nodpi")
+        )
+    }
 }

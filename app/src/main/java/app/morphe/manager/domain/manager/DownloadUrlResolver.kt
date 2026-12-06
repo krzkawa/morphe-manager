@@ -20,6 +20,53 @@ import java.net.URI
 import java.net.URLEncoder
 import kotlin.time.Duration.Companion.seconds
 
+// Kept in step with the mirrors the API falls back to, so a search started here and one
+// started by the API lead to the same set of sites
+private const val SEARCH_SITES =
+    "(site:apkmirror.com OR site:uptodown.com OR site:apkpure.com OR site:apkcube.com OR site:apkcombo.com)"
+
+/**
+ * The search the manager opens itself when no direct download page answers: the mirrors are
+ * restricted with site: terms, and the build is narrowed to the one the patches need.
+ */
+internal fun webSearchUrl(packageName: String, version: String?): String {
+    val architecture = if (packageName == KnownApps.YOUTUBE_MUSIC) {
+        " (${Build.SUPPORTED_ABIS.first()})"
+    } else {
+        "nodpi"
+    }
+    val versionPart = version?.let { "\"$it\"" } ?: ""
+    val query = "\"$packageName\" $versionPart $architecture $SEARCH_SITES"
+    Log.d(LOG_TAG, "Using search query: $query")
+    return "https://google.com/search?q=${URLEncoder.encode(query, "UTF-8")}&udm=14"
+}
+
+/**
+ * The destination the download instructions point at: where the redirect chain ended, unless
+ * it cannot lead to the version that was asked for.
+ *
+ * The API's own search results do not name the version, and Uptodown answers a retired download
+ * id with its "latest version" page — only its per-build pages end in "-x" — so both are
+ * replaced with [webSearchUrl], which does pin it.
+ */
+internal fun finalUrl(url: String, packageName: String, version: String?): String {
+    // The API's own search does not name the version, so it cannot lead to the build the patches need
+    if (ApkDownloadSource.from(url) is ApkDownloadSource.WebSearch) {
+        Log.w(LOG_TAG, "The API's search does not pin the version, searching instead: $url")
+        return webSearchUrl(packageName, version)
+    }
+
+    // Uptodown answers a retired download id with its "latest version" page, which is not
+    // the build the patches need. Only its per-build pages end in "-x"
+    val uri = runCatching { URI(url) }.getOrNull() ?: return url
+    val onUptodown = uri.host?.lowercase()?.endsWith("uptodown.com") == true
+    if (onUptodown && !uri.path.orEmpty().trimEnd('/').endsWith("-x")) {
+        Log.w(LOG_TAG, "Uptodown link lost its build, searching instead: $url")
+        return webSearchUrl(packageName, version)
+    }
+    return url
+}
+
 /**
  * Works out where a specific version of an app can be downloaded from.
  */
@@ -93,42 +140,11 @@ class DownloadUrlResolver(private val releaseAPI: ReleaseAPI) {
         return "$MORPHE_API_URL/v2/web-search/$query"
     }
 
-    /** Used when the API is unreachable, so the user still lands on something useful. */
-    fun webSearchUrl(packageName: String, version: String?): String {
-        val architecture = if (packageName == KnownApps.YOUTUBE_MUSIC) {
-            " (${Build.SUPPORTED_ABIS.first()})"
-        } else {
-            "nodpi"
-        }
-        val versionPart = version?.let { "\"$it\"" } ?: ""
-        val query = "\"$packageName\" $versionPart $architecture $SEARCH_SITES"
-        Log.d(LOG_TAG, "Using search query: $query")
-        return "https://google.com/search?q=${URLEncoder.encode(query, "UTF-8")}&udm=14"
-    }
-
-    /** Hands back [url], or a web search when it cannot lead to the version that was asked for. */
-    private fun finalUrl(url: String, packageName: String, version: String?): String {
-        // Uptodown answers a retired download id with its "latest version" page, which is not
-        // the build the patches need. Only its per-build pages end in "-x"
-        val uri = runCatching { URI(url) }.getOrNull() ?: return url
-        val onUptodown = uri.host?.lowercase()?.endsWith("uptodown.com") == true
-        if (onUptodown && !uri.path.orEmpty().trimEnd('/').endsWith("-x")) {
-            Log.w(LOG_TAG, "Uptodown link lost its build, searching instead: $url")
-            return webSearchUrl(packageName, version)
-        }
-        return url
-    }
-
     private companion object {
         // Enough for the API pointing at itself and a site or two moving the page, while still
         // ending a redirect loop
         const val MAX_REDIRECTS = 5
 
         val RESOLVE_TIMEOUT = 8.seconds
-
-        // Kept in step with the mirrors the API falls back to, so a search started here and one
-        // started by the API lead to the same set of sites
-        const val SEARCH_SITES =
-            "(site:apkmirror.com OR site:uptodown.com OR site:apkpure.com OR site:apkcube.com OR site:apkcombo.com)"
     }
 }

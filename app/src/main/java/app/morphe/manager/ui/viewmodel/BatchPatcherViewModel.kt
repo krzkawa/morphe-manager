@@ -31,9 +31,11 @@ import app.morphe.manager.domain.bundles.BundledAppTarget
 import app.morphe.manager.domain.bundles.patchableBy
 import app.morphe.manager.domain.bundles.recommendedEntry
 import app.morphe.manager.domain.installer.RootInstaller
+import app.morphe.manager.domain.manager.ApkDownloadSource
 import app.morphe.manager.domain.manager.DownloadUrlResolver
 import app.morphe.manager.domain.manager.HomeAppButtonPreferences
 import app.morphe.manager.domain.manager.PreferencesManager
+import app.morphe.manager.domain.manager.webSearchUrl
 import app.morphe.manager.domain.repository.InstalledAppRepository
 import app.morphe.manager.domain.repository.PatchBundleRepository
 import app.morphe.manager.domain.repository.PatchSelectionRepository
@@ -592,12 +594,16 @@ class BatchPatcherViewModel(
             metadata = patchBundleRepository.appMetadata.value[packageName],
             stockInstallRequired = search.item.useMount &&
                     search.item.source !is BatchApkSource.Installed,
-            webSearchUrl = downloadUrlResolver.apiSearchUrl(
-                packageName,
-                search.version,
-                searchTarget(search.item, search.version, search.compatible)
-            ),
-            fallbackWebUrl = downloadUrlResolver.webSearchUrl(packageName, search.version)
+            // The resolved destination is what the instructions open, and it names the build. The
+            // unfollowed API search only stands in for it until the page is resolved
+            webSearchUrl = search.url
+                .takeIf { ApkDownloadSource.from(it) !is ApkDownloadSource.Unresolved }
+                ?: downloadUrlResolver.apiSearchUrl(
+                    packageName,
+                    search.version,
+                    searchTarget(search.item, search.version, search.compatible)
+                ),
+            fallbackWebUrl = webSearchUrl(packageName, search.version)
         )
     }
 
